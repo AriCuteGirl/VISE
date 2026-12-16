@@ -3040,6 +3040,37 @@ vise_status_t insert_txd_pixels(
             "game ui: picture insertion faulted; pictures are off until the game restarts");
         return VISE_ERR_INTERNAL;
     }
+#ifdef _WIN32
+    if (name == "puppyflix_gpu_probe" && out_insert.created && out_insert.registered &&
+        out_insert.texture && !replacing) {
+        std::array<uint8_t, 0x48> snapshot{};
+        SIZE_T bytes = 0;
+        if (ReadProcessMemory(GetCurrentProcess(), out_insert.texture, snapshot.data(),
+                              snapshot.size(), &bytes) && bytes == snapshot.size()) {
+            uint64_t backing = 0, candidate = 0;
+            uint16_t w = 0, h = 0, holders = 0;
+            std::memcpy(&backing, snapshot.data() + 0x18, sizeof backing);
+            std::memcpy(&candidate, snapshot.data() + 0x20, sizeof candidate);
+            std::memcpy(&w, snapshot.data() + 0x38, sizeof w);
+            std::memcpy(&h, snapshot.data() + 0x3a, sizeof h);
+            std::memcpy(&holders, snapshot.data() + 0x46, sizeof holders);
+            MEMORY_BASIC_INFORMATION mbi{};
+            const bool mapped = candidate != 0 && VirtualQuery(
+                reinterpret_cast<const void*>(static_cast<uintptr_t>(candidate)),
+                &mbi, sizeof mbi) != 0;
+            std::array<char, 320> line{};
+            std::snprintf(line.data(), line.size(),
+                "PF GPU probe: requested=%ux%u engine=%ux%u format_byte=0x%02X holders=%u backing=0x%016llX candidate=0x%016llX mapped=%d state=0x%lX protect=0x%lX",
+                width, height, unsigned(w), unsigned(h), unsigned(snapshot[0x3f]),
+                unsigned(holders), static_cast<unsigned long long>(backing),
+                static_cast<unsigned long long>(candidate), int(mapped),
+                static_cast<unsigned long>(mbi.State), static_cast<unsigned long>(mbi.Protect));
+            report(runtime, line.data());
+        } else {
+            report(runtime, "PF GPU probe: texture snapshot unavailable");
+        }
+    }
+#endif
     if (!out_insert.store_ok)
         return VISE_ERR_UNAVAILABLE;
     if (out_insert.collision)
